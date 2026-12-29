@@ -11,6 +11,9 @@
 */
 #include "PluginProcessor.h"
 
+#include <cmath>
+#include <limits>
+
 #include "PluginEditor.h"
 #include "infra/parameters/ParameterRegistry.h"
 
@@ -79,10 +82,10 @@ void ProGainAudioProcessor::processBlock(juce::AudioBuffer<float>& buffer,
     const int numChannels = buffer.getNumChannels();
 
     // Atomically read the parameter once per block, then smooth per-sample.
-    const auto* gainParam = apvts.getRawParameterValue(params::kGainId);
-    gainSmoothed.setTargetValue(gainParam->load());
-    const auto* trimParam = apvts.getRawParameterValue(params::kTrimId);
-    trimSmoothed.setTargetValue(trimParam->load());
+    if (const auto* gainParam = apvts.getRawParameterValue(params::kGainId))
+        gainSmoothed.setTargetValue(gainParam->load(std::memory_order_relaxed));
+    if (const auto* trimParam = apvts.getRawParameterValue(params::kTrimId))
+        trimSmoothed.setTargetValue(trimParam->load(std::memory_order_relaxed));
 
     float blockPeak = 0.0f;
     // Use JUCE's pre-allocated array of write pointers to avoid any audio-thread heap allocation.
@@ -114,7 +117,7 @@ juce::AudioProcessorEditor* ProGainAudioProcessor::createEditor() {
 void ProGainAudioProcessor::getStateInformation(juce::MemoryBlock& destData) {
     auto state = apvts.copyState();
     std::unique_ptr<juce::XmlElement> xml(state.createXml());
-    copyXmlToBinary(*xml, destData);
+    if (xml) copyXmlToBinary(*xml, destData);
 }
 
 void ProGainAudioProcessor::setStateInformation(const void* data,
@@ -146,9 +149,11 @@ std::string ProGainAudioProcessor::exportPresetBlob() {
 }
 
 bool ProGainAudioProcessor::importPresetBlob(const std::string& blob) {
-    if (blob.empty()) return false;
+    if (blob.empty() ||
+        blob.size() > static_cast<size_t>(std::numeric_limits<int>::max()))
+        return false;
 
-    auto xml = getXmlFromBinary(blob.data(), (int)blob.size());
+    auto xml = getXmlFromBinary(blob.data(), static_cast<int>(blob.size()));
     if (!xml || !xml->hasTagName(apvts.state.getType())) return false;
 
     apvts.replaceState(juce::ValueTree::fromXml(*xml));

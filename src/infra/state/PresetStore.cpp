@@ -11,6 +11,7 @@
 #include "PresetStore.h"
 
 #include <chrono>
+#include <limits>
 
 #if USE_SQLITE
   #include <sqlite3.h>
@@ -34,29 +35,33 @@ int64_t nowUnixSeconds()
 #endif
 }
 
-PresetStore::PresetStore() : impl(new Impl())
+PresetStore::PresetStore() : impl(std::make_unique<Impl>())
 {
 }
 
 PresetStore::~PresetStore()
 {
   close();
-  delete impl;
 }
+
+PresetStore::PresetStore(PresetStore&&) noexcept = default;
+PresetStore& PresetStore::operator=(PresetStore&&) noexcept = default;
 
 bool PresetStore::open(const std::string& filePath)
 {
 #if USE_SQLITE
   lastErr.clear();
 
+  if (!impl)
+    impl = std::make_unique<Impl>();
+
   if (impl->db)
     close();
 
   if (sqlite3_open(filePath.c_str(), &impl->db) != SQLITE_OK)
   {
-    lastErr = sqlite3_errmsg(impl->db);
-    sqlite3_close(impl->db);
-    impl->db = nullptr;
+    lastErr = impl->db ? sqlite3_errmsg(impl->db) : "Failed to open SQLite database";
+    close();
     return false;
   }
 
@@ -72,6 +77,7 @@ bool PresetStore::open(const std::string& filePath)
   {
     lastErr = errMsg ? errMsg : "Failed to create presets table";
     sqlite3_free(errMsg);
+    close();
     return false;
   }
 
@@ -96,8 +102,14 @@ void PresetStore::close()
 bool PresetStore::savePreset(const std::string& name, const std::string& blob)
 {
 #if USE_SQLITE
-  if (!impl->db)
+  if (!impl || !impl->db)
     return false;
+
+  if (blob.size() > static_cast<size_t>(std::numeric_limits<int>::max()))
+  {
+    lastErr = "Preset blob exceeds maximum SQLite bind size";
+    return false;
+  }
 
   lastErr.clear();
 
@@ -113,9 +125,9 @@ bool PresetStore::savePreset(const std::string& name, const std::string& blob)
 
   sqlite3_bind_text(stmt, 1, name.c_str(), -1, SQLITE_TRANSIENT);
   if (blob.empty())
-    sqlite3_bind_blob(stmt, 2, nullptr, 0, SQLITE_TRANSIENT);
+    sqlite3_bind_zeroblob(stmt, 2, 0);
   else
-    sqlite3_bind_blob(stmt, 2, blob.data(), (int) blob.size(), SQLITE_TRANSIENT);
+    sqlite3_bind_blob(stmt, 2, blob.data(), static_cast<int>(blob.size()), SQLITE_TRANSIENT);
   sqlite3_bind_int64(stmt, 3, nowUnixSeconds());
 
   const int rc = sqlite3_step(stmt);
@@ -138,7 +150,7 @@ bool PresetStore::savePreset(const std::string& name, const std::string& blob)
 bool PresetStore::loadPreset(const std::string& name, std::string& outBlob)
 {
 #if USE_SQLITE
-  if (!impl->db)
+  if (!impl || !impl->db)
     return false;
 
   lastErr.clear();
@@ -158,7 +170,10 @@ bool PresetStore::loadPreset(const std::string& name, std::string& outBlob)
   {
     const void* blob = sqlite3_column_blob(stmt, 0);
     const int size = sqlite3_column_bytes(stmt, 0);
-    outBlob.assign(static_cast<const char*>(blob), static_cast<size_t>(size));
+    if (blob && size > 0)
+      outBlob.assign(static_cast<const char*>(blob), static_cast<size_t>(size));
+    else
+      outBlob.clear();
     sqlite3_finalize(stmt);
     return true;
   }
@@ -175,7 +190,7 @@ bool PresetStore::loadPreset(const std::string& name, std::string& outBlob)
 bool PresetStore::deletePreset(const std::string& name)
 {
 #if USE_SQLITE
-  if (!impl->db)
+  if (!impl || !impl->db)
     return false;
 
   lastErr.clear();
@@ -211,7 +226,7 @@ std::vector<std::string> PresetStore::listPresets() const
   std::vector<std::string> names;
 
 #if USE_SQLITE
-  if (!impl->db)
+  if (!impl || !impl->db)
     return names;
 
   const char* sql = "SELECT name FROM presets ORDER BY updated_at DESC;";

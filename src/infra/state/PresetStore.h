@@ -1,16 +1,15 @@
 #pragma once
 
+#include <memory>
 #include <string>
 #include <vector>
 
 /**
   PresetStore (SQLite)
   --------------------
-  A minimal wrapper that will store and retrieve presets from SQLite.
-  This file is intentionally simple for now; it will be fleshed out
-  once you decide the exact preset format and fields to store.
+  A minimal wrapper that stores and retrieves APVTS preset blobs in SQLite.
 
-  Usage (future):
+  Usage:
   - open(dbPath)
   - savePreset(name, blob)
   - loadPreset(name, outBlob)
@@ -20,6 +19,10 @@ class PresetStore
 public:
   PresetStore();
   ~PresetStore();
+  PresetStore(const PresetStore&) = delete;
+  PresetStore& operator=(const PresetStore&) = delete;
+  PresetStore(PresetStore&&) noexcept;
+  PresetStore& operator=(PresetStore&&) noexcept;
 
   bool open(const std::string& filePath);
   void close();
@@ -33,6 +36,6 @@ public:
 
 private:
   struct Impl;
-  Impl* impl { nullptr };
+  std::unique_ptr<Impl> impl;
   std::string lastErr;
 };

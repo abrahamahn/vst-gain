@@ -40,16 +40,16 @@ Notes:
 
 ## Project Structure
 ```
-assets/                 # SVGs, PNGs, fonts, IR samples
-cmake/                  # Build logic (CPM, helpers)
+cmake/                  # Build logic (CPM)
 docs/                   # Guides: setup, parameters, presets, stack
-scripts/                # Deployment/signing scripts (macOS)
 src/
-  infra/                # Adapters + platform IO (parameters, presets)
-  kernel/               # Real‑time DSP core (planned)
-  modules/              # Domain logic (planned)
-  ui/                   # UI components (planned)
-tests/                  # Offline DSP rendering + benchmarks
+  PluginProcessor.*     # Real-time audio processor & APVTS state
+  PluginEditor.*        # Gain/trim rotary UI & preset controls
+  infra/
+    parameters/         # Single-source-of-truth ParameterRegistry
+    state/              # SQLite-backed PresetStore
+  ui/components/        # Peak MeterComponent
+tests/                  # Standalone C++ unit tests (PresetStoreTest.cpp)
 ```
 
 ## Parameter System
